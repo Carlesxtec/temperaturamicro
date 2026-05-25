@@ -1,0 +1,191 @@
+<!DOCTYPE html>
+<html lang="ca">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Termòmetre micro:bit</title>
+    <style>
+        body {
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            background-color: #f0f2f5;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            height: 100vh;
+            margin: 0;
+        }
+
+        .container {
+            background-color: white;
+            padding: 30px;
+            border-radius: 15px;
+            box-shadow: 0 4px 15px rgba(0,0,0,0.1);
+            text-align: center;
+            width: 320px;
+        }
+
+        h1 {
+            color: #333;
+            font-size: 24px;
+            margin-bottom: 20px;
+        }
+
+        button {
+            background-color: #007bff;
+            color: white;
+            border: none;
+            padding: 12px 24px;
+            font-size: 16px;
+            border-radius: 25px;
+            cursor: pointer;
+            transition: background 0.3s;
+            font-weight: bold;
+        }
+
+        button:hover {
+            background-color: #0056b3;
+        }
+
+        .status {
+            margin-top: 15px;
+            font-size: 14px;
+            color: #666;
+        }
+
+        /* Disseny del Termòmetre Visual */
+        .thermometer-container {
+            margin: 30px auto;
+            width: 60px;
+            height: 240px;
+            position: relative;
+            background: #e0e0e0;
+            border-radius: 30px 30px 0 0;
+            border: 4px solid #333;
+            border-bottom: none;
+        }
+
+        .thermometer-bulb {
+            width: 90px;
+            height: 90px;
+            background: #ff3b30;
+            border-radius: 50%;
+            position: absolute;
+            bottom: -50px;
+            left: -19px;
+            border: 4px solid #333;
+            z-index: 1;
+        }
+
+        .fluid {
+            width: 100%;
+            background: #ff3b30;
+            position: absolute;
+            bottom: 0;
+            left: 0;
+            border-radius: 20px 20px 0 0;
+            height: 0%; /* Es controlarà amb JS */
+            transition: height 0.5s ease-out;
+        }
+
+        .temperature-text {
+            font-size: 48px;
+            font-weight: bold;
+            color: #333;
+            margin-top: 60px;
+        }
+    </style>
+</head>
+<body>
+
+<div class="container">
+    <h1>Termòmetre micro:bit</h1>
+    <button id="connectBtn">Connectar micro:bit</button>
+    <div id="status" class="status">Desconnectat. Clica per buscar el dispositiu.</div>
+
+    <div class="thermometer-container">
+        <div id="fluid" class="fluid"></div>
+        <div class="thermometer-bulb"></div>
+    </div>
+
+    <div id="tempDisplay" class="temperature-text">-- °C</div>
+</div>
+
+<script>
+    // UUIDs oficials del servei UART de micro:bit
+    const UART_SERVICE_UUID = '6e400001-b5a3-f393-e0a9-e50e24dcca9e';
+    const UART_TX_CHARACTERISTIC_UUID = '6e400002-b5a3-f393-e0a9-e50e24dcca9e';
+
+    const connectBtn = document.getElementById('connectBtn');
+    const statusText = document.getElementById('status');
+    const tempDisplay = document.getElementById('tempDisplay');
+    const fluid = document.getElementById('fluid');
+
+    let device = null;
+
+    connectBtn.addEventListener('click', async () => {
+        try {
+            statusText.innerText = "Buscant micro:bit...";
+            
+            // Sol·licitar dispositiu Bluetooth
+            device = await navigator.bluetooth.requestDevice({
+                filters: [{ namePrefix: 'BBC micro:bit' }],
+                optionalServices: [UART_SERVICE_UUID]
+            });
+
+            statusText.innerText = "Connectant al servidor GATT...";
+            const server = await device.gatt.connect();
+
+            statusText.innerText = "Accedint al servei UART...";
+            const service = await server.getPrimaryService(UART_SERVICE_UUID);
+
+            statusText.innerText = "Configurant lectura de dades...";
+            const characteristic = await service.getCharacteristic(UART_TX_CHARACTERISTIC_UUID);
+
+            // Escuitar les dades entrants de la micro:bit
+            await characteristic.startNotifications();
+            characteristic.addEventListener('characteristicvaluechanged', handleData);
+
+            statusText.innerText = "Connectat amb èxit! Prem el Botó A a la teva micro:bit.";
+            connectBtn.style.display = 'none';
+
+            device.addEventListener('gattserverdisconnected', () => {
+                statusText.innerText = "Dispositiu desconnectat.";
+                connectBtn.style.display = 'inline-block';
+                updateThermometer('--', 0);
+            });
+
+        } catch (error) {
+            console.error(error);
+            statusText.innerText = "Error: " + error.message;
+        }
+    });
+
+    function handleData(event) {
+        const value = event.target.value;
+        let decoder = new TextDecoder('utf-8');
+        // El mètode uartWriteNumber envia el número com a text seguit d'un valor de control (o directament el text)
+        let rawString = decoder.decode(value).trim();
+        
+        // Extraure només els dígits i possibles signes (per si hi ha negatius)
+        let cleanedString = rawString.replace(/[^\d.-]/g, '');
+        
+        if (cleanedString) {
+            let temperatura = parseFloat(cleanedString);
+            if (!isNaN(temperatura)) {
+                // Actualitzar interfície
+                tempDisplay.innerText = temperatura + " °C";
+                
+                // Calcular percentatge d'alçada del termòmetre (Suposant un rang de 0°C a 50°C)
+                let percentatge = ((temperatura - 0) / (50 - 0)) * 100;
+                // Limitar entre 0% i 100%
+                percentatge = Math.max(0, Math.min(100, percentatge));
+                
+                fluid.style.height = percentatge + "%";
+            }
+        }
+    }
+</script>
+
+</body>
+</html>
